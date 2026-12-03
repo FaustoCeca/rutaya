@@ -88,12 +88,13 @@ export async function runExtraction(reqBody: unknown): Promise<ExtractionResult>
 
 	const client = new Anthropic({ apiKey });
 	try {
-		// Opus 5 lee mucho mejor las planillas desordenadas y los PDF escaneados
-		// que Haiku. effort "medium" contiene la latencia (el thinking adaptativo
-		// viene activo por defecto) y fallbacks reintenta en otro modelo si un
-		// clasificador de seguridad declina un pedido benigno.
+		// Sonnet 5.5 cuesta 60% menos que Opus 5 (docs/decisions/0006). Su calidad
+		// sobre planillas desordenadas y PDF escaneados todavía no está medida.
+		// effort "medium" contiene la latencia (el thinking adaptativo
+		// viene activo por defecto) y fallbacks reintenta en otro modelo algunos
+		// rechazos de los clasificadores de seguridad; el resto termina en 502.
 		const response = await client.beta.messages.create({
-			model: "claude-opus-5",
+			model: "claude-sonnet-5-5",
 			max_tokens: 16000,
 			betas: ["server-side-fallback-2026-07-01"],
 			fallbacks: "default",
@@ -121,7 +122,7 @@ export async function runExtraction(reqBody: unknown): Promise<ExtractionResult>
 	}
 }
 
-// Opus 5 piensa antes de responder: le damos margen sobre el default de Vercel
+// el modelo piensa antes de responder: le damos margen sobre el default de Vercel
 export const config = { maxDuration: 60 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
