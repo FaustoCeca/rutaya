@@ -1,0 +1,19 @@
+#!/bin/sh
+# Gancho pre-push: lint, chequeo de tipos y tests antes de cada push.
+# Activación (una vez por clon): git config core.hooksPath .githooks
+# Para saltearlo en un push puntual: git push --no-verify
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+run_step() {
+	name=$1
+	shift
+	if ! "$@"; then
+		echo "pre-push: falló $name; push cancelado." >&2
+		exit 1
+	fi
+}
+
+run_step "el lint (bun run lint)" bun run lint
+run_step "el chequeo de tipos (bunx tsc -b)" bunx tsc -b
+run_step "los tests (bun run test:run)" bun run test:run

@@ -20,14 +20,16 @@ Con ese supuesto, el peor caso (todas las paradas cargadas a mano) son unas 2.80
 | [0002](0002-optimizacion-en-el-cliente.md) | El orden de visita se resuelve en el navegador | Vigente |
 | [0003](0003-servicios-publicos-de-mapas.md) | Rutas, geocoding y tiles salen de servicios públicos gratuitos | Vigente |
 | [0004](0004-importacion-serverless-con-ia.md) | La importación de archivos usa una función serverless y la API de Claude | Vigente, con riesgos abiertos |
-| [0005](0005-limites-sin-identidad.md) | El endpoint de importación se protege con límites, sin identidad | Aceptada, pendiente de implementar |
+| [0005](0005-limites-sin-identidad.md) | El endpoint de importación se protege con límites, sin identidad | Aceptada, etapa A a medias |
 | [0006](0006-modelo-de-importacion.md) | La importación usa Claude Sonnet 5.5 | Aceptada, sin verificar contra la API real |
+| [0007](0007-errores-que-se-explican-solos.md) | Los errores se explican solos, sin servicio de seguimiento | Aceptada |
+| [0008](0008-gancho-local-sin-ci.md) | Los chequeos corren en un gancho local antes del push, sin CI | Aceptada |
 
 Ver también: [Etapas de crecimiento](crecimiento.md).
 
 ## Riesgos abiertos
 
-No dependen de la cantidad de usuarios: valen igual con 5 que con 500. Los riesgos 1 y 2 ya tienen decisión en [0005](0005-limites-sin-identidad.md), todavía sin implementar; los demás siguen sin decisión.
+No dependen de la cantidad de usuarios: valen igual con 5 que con 500. Los riesgos 1 y 2 ya tienen decisión en [0005](0005-limites-sin-identidad.md): el tope de gasto está puesto y la regla por IP sigue pendiente. Los riesgos 3 y 4 se deciden en [0007](0007-errores-que-se-explican-solos.md) y [0008](0008-gancho-local-sin-ci.md), que los cierran solo en parte.
 
 1. **Endpoint de importación abierto.** `/api/extract-stops` no pide autenticación y llama a un modelo caro. Una sola persona con un script alcanza para gastar la API key.
 2. **Rate limit sin tope garantizado.** El contador de `api/extract-stops.ts` vive en memoria por instancia. Amortigua a quien manda pedidos seguidos a una misma instancia, pero cuando hay más de una atendiendo cada una cuenta por separado: no hay un tope total.

@@ -38,6 +38,14 @@ bun run test:e2e    # Playwright (levanta su propio dev server en :5199)
 
 Los tests unitarios (Vitest + Testing Library) viven junto al código (`src/**/*.test.ts(x)`); los e2e (Playwright, con las APIs externas mockeadas) en `tests/`. Antes de la primera corrida e2e: `bunx playwright install chromium`.
 
+Antes de cada `git push` corre un gancho local (`.githooks/pre-push`): `bun run lint`, `bunx tsc -b` y `bun run test:run`, en ese orden. Si un paso falla, el push se cancela y te dice cuál fue. Se activa una sola vez por clon:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Para saltearlo en un push puntual: `git push --no-verify`.
+
 Para que funcione la importación de Excel en dev, creá un `.env.local` (gitignoreado) con:
 
 ```
