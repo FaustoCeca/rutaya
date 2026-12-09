@@ -10,6 +10,8 @@ export class PlannerPage extends BasePage {
 	readonly saveSharedTripButton: Locator;
 	readonly roundtripToggle: Locator;
 	readonly nextStopLink: Locator;
+	readonly mapsLink: Locator;
+	readonly clearEndButton: Locator;
 
 	constructor(page: Page) {
 		super(page);
@@ -20,6 +22,8 @@ export class PlannerPage extends BasePage {
 		this.saveSharedTripButton = page.getByRole("button", { name: "Guardar como mi viaje" });
 		this.roundtripToggle = page.getByRole("checkbox");
 		this.nextStopLink = page.getByRole("link", { name: /Ir a la próxima parada/ });
+		this.mapsLink = page.getByRole("link", { name: "Abrir en Google Maps" });
+		this.clearEndButton = page.getByRole("button", { name: "Quitar fin" });
 	}
 
 	// mocks de red + flags de primera visita; llamar antes de goto()
@@ -41,6 +45,11 @@ export class PlannerPage extends BasePage {
 	// marca una parada de la lista como punto de partida (requiere panel expandido)
 	async markOrigin(label: string): Promise<void> {
 		await this.page.getByRole("button", { name: `Empezar la ruta desde ${label}` }).click();
+	}
+
+	// marca una parada de la lista como punto de fin (requiere panel expandido)
+	async markEnd(label: string): Promise<void> {
+		await this.page.getByRole("button", { name: `Terminar la ruta en ${label}` }).click();
 	}
 
 	// partida rápida del historial de puntos de inicio (el botón muestra solo el label)
@@ -65,6 +74,21 @@ export class PlannerPage extends BasePage {
 
 	stopItem(label: string): Locator {
 		return this.page.getByRole("listitem").filter({ hasText: label });
+	}
+
+	// las filas de la lista de paradas, en el orden de visita que muestra la app
+	stopItems(): Locator {
+		return this.page.getByRole("list", { name: "Paradas" }).getByRole("listitem");
+	}
+
+	// etiqueta "Fin" de la fila del punto de fin
+	endLabel(label: string): Locator {
+		return this.stopItem(label).getByText("Fin", { exact: true });
+	}
+
+	// entrada de "Viajes anteriores", identificada por su punto de partida
+	historyEntry(originLabel: string): Locator {
+		return this.page.getByRole("button").filter({ hasText: `Desde: ${originLabel}` });
 	}
 
 	// checkbox de entrega de la fila de una parada (solo en viaje en curso)
