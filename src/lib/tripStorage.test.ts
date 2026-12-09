@@ -20,6 +20,21 @@ function makeState(label: string, lat = -34.6): RouteState {
 		],
 		roundtrip: false,
 		originId: "a",
+		endId: null,
+	};
+}
+
+// tres paradas: a origen, b entrega, c fin
+function makeStateWithEnd(label: string): RouteState {
+	return {
+		stops: [
+			{ id: "a", label, lat: -34.6, lng: -58.38 },
+			{ id: "b", label: `${label} entrega`, lat: -34.65, lng: -58.4 },
+			{ id: "c", label: `${label} fin`, lat: -34.7, lng: -58.5 },
+		],
+		roundtrip: false,
+		originId: "a",
+		endId: "c",
 	};
 }
 
@@ -190,5 +205,64 @@ describe("start history", () => {
 		localStorage.setItem("rutaya-start-history", "asdf");
 
 		expect(loadStartHistory()).toEqual([]);
+	});
+});
+
+describe("trips with an end point", () => {
+	it("should store the active trip exactly as before when it has no end", () => {
+		vi.spyOn(Date, "now").mockReturnValue(1700000000000);
+
+		saveActiveTrip(makeState("Obelisco"));
+
+		expect(localStorage.getItem("rutaya-active-trip")).toBe(
+			'{"p":{"v":1,"rt":false,"s":[[-34.6,-58.38,"Obelisco"],[-34.55,-58.4,"Obelisco destino"]]},"t":1700000000000}',
+		);
+		vi.restoreAllMocks();
+	});
+
+	it("should keep the end of the active trip and of the history", () => {
+		saveActiveTrip(makeStateWithEnd("Depósito"));
+		pushTripHistory(makeStateWithEnd("Depósito"));
+
+		const active = loadActiveTrip();
+		const [saved] = loadTripHistory();
+
+		expect(active?.state.endId).toBe(active?.state.stops[2].id);
+		expect(saved.state.endId).toBe(saved.state.stops[2].id);
+	});
+
+	it("should open trips stored before the end point existed, without end", () => {
+		const old = {
+			p: {
+				v: 1,
+				rt: false,
+				s: [
+					[-34.6, -58.38, "A"],
+					[-34.65, -58.4, "B"],
+				],
+			},
+			t: 1,
+		};
+		localStorage.setItem("rutaya-active-trip", JSON.stringify(old));
+		localStorage.setItem("rutaya-trip-history", JSON.stringify([old]));
+
+		expect(loadActiveTrip()?.state.endId).toBeNull();
+		expect(loadTripHistory()[0].state.endId).toBeNull();
+	});
+
+	it("should never count the end as a delivered stop", () => {
+		saveActiveTrip(makeStateWithEnd("Depósito"));
+
+		saveDeliveredStops([1, 2]);
+
+		expect(loadActiveTrip()?.delivered).toEqual([1]);
+	});
+
+	it("should keep the last stop deliverable when there is no end", () => {
+		saveActiveTrip({ ...makeStateWithEnd("Depósito"), endId: null });
+
+		saveDeliveredStops([1, 2]);
+
+		expect(loadActiveTrip()?.delivered).toEqual([1, 2]);
 	});
 });

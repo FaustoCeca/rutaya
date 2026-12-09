@@ -32,7 +32,7 @@ interface InitialModel {
 }
 
 function buildInitialModel(r: string | undefined): InitialModel {
-	const empty: RouteState = { stops: [], roundtrip: false, originId: null };
+	const empty: RouteState = { stops: [], roundtrip: false, originId: null, endId: null };
 	const active = loadActiveTrip();
 	if (r) {
 		const linked = decodeRouteState(r);

@@ -9,23 +9,33 @@ export interface RoutePayload {
 	v: 1;
 	rt: boolean;
 	s: [number, number, string][];
+	// true = la última entrada de s es el punto de fin. Sin fin la clave no
+	// existe, así los links, el viaje activo y el historial de antes no cambian
+	e?: true;
 }
 
 function round5(n: number): number {
 	return Math.round(n * 1e5) / 1e5;
 }
 
+// el fin cuenta solo si es la última parada y hay al menos otra antes
+function hasEnd(state: RouteState): boolean {
+	const last = state.stops[state.stops.length - 1];
+	return state.endId !== null && state.stops.length >= 2 && last.id === state.endId;
+}
+
 export function toRoutePayload(state: RouteState): RoutePayload {
-	return {
+	const payload: RoutePayload = {
 		v: 1,
 		rt: state.roundtrip,
 		s: state.stops.map((s) => [round5(s.lat), round5(s.lng), s.label]),
 	};
+	return hasEnd(state) ? { ...payload, e: true } : payload;
 }
 
 export function fromRoutePayload(data: unknown): RouteState | undefined {
 	if (typeof data !== "object" || data === null) return undefined;
-	const { v, rt, s } = data as { v?: unknown; rt?: unknown; s?: unknown };
+	const { v, rt, s, e } = data as { v?: unknown; rt?: unknown; s?: unknown; e?: unknown };
 	if (v !== 1 || !Array.isArray(s) || s.length > MAX_SHARED_STOPS) return undefined;
 	const stops: Stop[] = [];
 	for (const entry of s) {
@@ -37,8 +47,12 @@ export function fromRoutePayload(data: unknown): RouteState | undefined {
 		if (typeof label !== "string" || label.length > MAX_LABEL_LENGTH) return undefined;
 		stops.push({ id: crypto.randomUUID(), label, lat, lng });
 	}
+	const roundtrip = rt === true;
+	// solo e: true marca el fin; otro valor, menos de 2 paradas o un viaje de
+	// ida y vuelta (son excluyentes) se leen como viaje sin fin
+	const end = e === true && stops.length >= 2 && !roundtrip ? stops[stops.length - 1] : undefined;
 	// un viaje codificado ya fue creado con su punto de partida al frente
-	return { stops, roundtrip: rt === true, originId: stops[0]?.id ?? null };
+	return { stops, roundtrip, originId: stops[0]?.id ?? null, endId: end?.id ?? null };
 }
 
 export function sameRoute(a: RouteState, b: RouteState): boolean {
