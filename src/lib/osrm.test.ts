@@ -168,4 +168,57 @@ describe("fetchTrip", () => {
 
 		await expect(fetchTrip(STOPS_3, false)).rejects.toThrow("No se pudo calcular la ruta");
 	});
+
+	it("should send the same OSRM requests as before when there is no end", async () => {
+		// URLs que armaba fetchTrip antes de existir el punto de fin: /table,
+		// /route (falla) y el fallback /trip, en ida y en ida y vuelta
+		const oneWay = mockOsrm({ table: TABLE_REORDER, route: "http-error", trip: TRIP_OK });
+		await fetchTrip(STOPS_3, false);
+		expect(calledUrls(oneWay)).toEqual([
+			"https://router.project-osrm.org/table/v1/driving/-58.38,-34.6;-58.4,-34.65;-58.5,-34.7",
+			"https://router.project-osrm.org/route/v1/driving/-58.38,-34.6;-58.5,-34.7;-58.4,-34.65?geometries=geojson&overview=full",
+			"https://router.project-osrm.org/trip/v1/driving/-58.38,-34.6;-58.4,-34.65;-58.5,-34.7?source=first&roundtrip=false&destination=any&geometries=geojson&overview=full",
+		]);
+
+		const loop = mockOsrm({ table: TABLE_REORDER, route: "http-error", trip: TRIP_OK });
+		await fetchTrip(STOPS_3, true);
+		expect(calledUrls(loop)).toEqual([
+			"https://router.project-osrm.org/table/v1/driving/-58.38,-34.6;-58.4,-34.65;-58.5,-34.7",
+			"https://router.project-osrm.org/route/v1/driving/-58.38,-34.6;-58.5,-34.7;-58.4,-34.65;-58.38,-34.6?geometries=geojson&overview=full",
+			"https://router.project-osrm.org/trip/v1/driving/-58.38,-34.6;-58.4,-34.65;-58.5,-34.7?source=first&roundtrip=true&geometries=geojson&overview=full",
+		]);
+	});
+});
+
+describe("fetchTrip with a fixed end", () => {
+	it("should keep the last stop at the end of the route ordered from the matrix", async () => {
+		// sin fin el óptimo sería 0 → 2 → 1; con la parada 2 como fin queda última
+		const mock = mockOsrm({ table: TABLE_REORDER, route: routeOk(2) });
+
+		const trip = await fetchTrip(STOPS_3, false, true);
+
+		const routeUrl = new URL(calledUrls(mock).find((u) => u.includes("/route/")) ?? "");
+		expect(routeUrl.pathname).toContain("-58.38,-34.6;-58.4,-34.65;-58.5,-34.7");
+		expect(trip.order).toEqual([0, 1, 2]);
+	});
+
+	it("should not route back to the origin even if roundtrip is requested", async () => {
+		const mock = mockOsrm({ route: routeOk(1) });
+
+		await fetchTrip(STOPS, true, true);
+
+		const routeUrl = new URL(calledUrls(mock).find((u) => u.includes("/route/")) ?? "");
+		expect(routeUrl.pathname).toMatch(/-58\.38,-34\.6;-58\.4,-34\.65$/);
+	});
+
+	it("should ask the /trip fallback for a fixed destination", async () => {
+		const mock = mockOsrm({ table: "http-error", trip: TRIP_OK });
+
+		await fetchTrip(STOPS_3, false, true);
+
+		const tripUrl = new URL(calledUrls(mock).find((u) => u.includes("/trip/")) ?? "");
+		expect(tripUrl.searchParams.get("source")).toBe("first");
+		expect(tripUrl.searchParams.get("destination")).toBe("last");
+		expect(tripUrl.searchParams.get("roundtrip")).toBe("false");
+	});
 });

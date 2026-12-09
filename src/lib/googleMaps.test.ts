@@ -89,4 +89,16 @@ describe("buildGoogleMapsLegs", () => {
 			expect(next.get("origin")).toBe(prev.get("destination"));
 		}
 	});
+
+	it("should make the fixed end the destination of the last leg", () => {
+		// con fin, el orden ya lo trae último y no hay vuelta al origen
+		const stops = makeStops(15);
+		const end = stops[stops.length - 1];
+
+		const legs = buildGoogleMapsLegs(stops, false);
+
+		const lastParams = new URL(legs[legs.length - 1].url).searchParams;
+		expect(lastParams.get("destination")).toBe(`${end.lat},${end.lng}`);
+		expect(legs[legs.length - 1].to).toBe(15);
+	});
 });

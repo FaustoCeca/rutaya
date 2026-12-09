@@ -52,18 +52,29 @@ function coordsPath(stops: Stop[]): string {
 // en el cliente (tsp.ts, exacto con <10 paradas y 2-opt/Or-opt desde 10) →
 // geometría y tramos reales (/route). Si el servidor público falla en algún
 // paso, cae al /trip clásico (la heurística del propio servidor).
-export async function fetchTrip(stops: Stop[], roundtrip: boolean): Promise<TripResult> {
+// fixedEnd: la última parada es el punto de fin y se visita última; con fin
+// no hay vuelta al origen aunque llegue roundtrip=true.
+export async function fetchTrip(
+	stops: Stop[],
+	roundtrip: boolean,
+	fixedEnd = false,
+): Promise<TripResult> {
+	const loop = roundtrip && !fixedEnd;
 	try {
-		return await fetchRefinedTrip(stops, roundtrip);
+		return await fetchRefinedTrip(stops, loop, fixedEnd);
 	} catch {
-		return await fetchServerTrip(stops, roundtrip);
+		return await fetchServerTrip(stops, loop, fixedEnd);
 	}
 }
 
-async function fetchRefinedTrip(stops: Stop[], roundtrip: boolean): Promise<TripResult> {
+async function fetchRefinedTrip(
+	stops: Stop[],
+	roundtrip: boolean,
+	fixedEnd: boolean,
+): Promise<TripResult> {
 	// con 2 paradas hay un solo orden posible: la matriz no aporta nada
 	const sequence =
-		stops.length === 2 ? [0, 1] : solveTripOrder(await fetchDurations(stops), roundtrip);
+		stops.length === 2 ? [0, 1] : solveTripOrder(await fetchDurations(stops), roundtrip, fixedEnd);
 	const ordered = sequence.map((i) => stops[i]);
 	const routeStops = roundtrip ? [...ordered, ordered[0]] : ordered;
 
@@ -107,11 +118,17 @@ async function fetchDurations(stops: Stop[]): Promise<number[][]> {
 	);
 }
 
-async function fetchServerTrip(stops: Stop[], roundtrip: boolean): Promise<TripResult> {
+async function fetchServerTrip(
+	stops: Stop[],
+	roundtrip: boolean,
+	fixedEnd: boolean,
+): Promise<TripResult> {
 	const url = new URL(`${OSRM}/trip/v1/driving/${coordsPath(stops)}`);
 	url.searchParams.set("source", "first");
 	url.searchParams.set("roundtrip", String(roundtrip));
-	if (!roundtrip) url.searchParams.set("destination", "any");
+	// con fin, OSRM fija el destino en la última coordenada (roundtrip=false,
+	// source=first, destination=last es una combinación soportada de /trip)
+	if (!roundtrip) url.searchParams.set("destination", fixedEnd ? "last" : "any");
 	url.searchParams.set("geometries", "geojson");
 	url.searchParams.set("overview", "full");
 
