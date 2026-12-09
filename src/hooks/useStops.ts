@@ -23,6 +23,7 @@ export type StopsAction =
 	| { type: "remove"; id: string }
 	| { type: "makeOrigin"; id: string }
 	| { type: "makeEnd"; id: string }
+	| { type: "clearEnd" }
 	| { type: "relabel"; id: string; label: string }
 	| { type: "toggleRoundtrip" }
 	| { type: "reset" }
@@ -71,6 +72,9 @@ function stopsReducer(state: RouteState, action: StopsAction): RouteState {
 				roundtrip: false,
 			};
 		}
+		case "clearEnd":
+			// "Quitar fin": el punto queda en la lista como una parada más
+			return { ...state, endId: null };
 		case "relabel":
 			return {
 				...state,

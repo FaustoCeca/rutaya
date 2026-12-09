@@ -8,7 +8,7 @@ import { SearchBox } from "@/components/planner/SearchBox";
 import { StopsSheet } from "@/components/planner/StopsSheet";
 import { Toast } from "@/components/planner/Toast";
 import { findNearStop, isNearDuplicate } from "@/hooks/useStops";
-import { useTrip } from "@/hooks/useTrip";
+import { currentVisitOrder, useTrip } from "@/hooks/useTrip";
 import { useTripLifecycle } from "@/hooks/useTripLifecycle";
 import { useUserLocation } from "@/hooks/useUserLocation";
 import { type GeocodeResult, reverseGeocode } from "@/lib/geocoding";
@@ -43,11 +43,11 @@ function PlannerPage() {
 	} | null>(null);
 
 	const hasOrigin = state.originId !== null;
-	const tripQuery = useTrip(state.stops, state.roundtrip);
+	// el reducer mantiene el fin en el último lugar de stops: la ruta lo visita último
+	const hasEnd = state.endId !== null;
+	const tripQuery = useTrip(state.stops, state.roundtrip, hasEnd);
 	const trip = state.stops.length >= 2 ? tripQuery.data : undefined;
-	// solo aplicar el orden si corresponde al set actual (evita numeración inconsistente
-	// mientras se recalcula tras agregar/quitar una parada)
-	const order = trip && trip.order.length === state.stops.length ? trip.order : undefined;
+	const order = currentVisitOrder(trip, state.stops.length, hasEnd);
 
 	const orderedStops = order
 		? state.stops
@@ -161,6 +161,7 @@ function PlannerPage() {
 				stops={state.stops}
 				roundtrip={state.roundtrip}
 				hasOrigin={hasOrigin}
+				hasEnd={hasEnd}
 				trip={trip}
 				order={order}
 				isFetching={tripQuery.isFetching}
@@ -175,6 +176,8 @@ function PlannerPage() {
 				onToggleRoundtrip={() => dispatch({ type: "toggleRoundtrip" })}
 				onRemove={(id) => dispatch({ type: "remove", id })}
 				onMakeOrigin={(id) => dispatch({ type: "makeOrigin", id })}
+				onMakeEnd={(id) => dispatch({ type: "makeEnd", id })}
+				onClearEnd={() => dispatch({ type: "clearEnd" })}
 				onCreateTrip={lifecycle.createTrip}
 				onSaveTrip={lifecycle.saveTrip}
 				onEndTrip={lifecycle.endTrip}

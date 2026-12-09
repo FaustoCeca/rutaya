@@ -306,6 +306,18 @@ describe("useStops reducer with an end point", () => {
 		expect(result.current.state.endId).toBeNull();
 	});
 
+	it("should clear the end and keep the point in place on clearEnd", () => {
+		const { result } = renderHook(() => useStops(withOrigin()));
+		act(() => result.current.dispatch({ type: "makeEnd", id: "b" }));
+
+		act(() => result.current.dispatch({ type: "clearEnd" }));
+
+		expect(result.current.state.endId).toBeNull();
+		expect(result.current.state.stops.map((s) => s.id)).toEqual(["a", "c", "d", "b"]);
+		expect(result.current.state.originId).toBe("a");
+		expect(result.current.state.roundtrip).toBe(false);
+	});
+
 	it("should clear the end on reset", () => {
 		const { result } = renderHook(() => useStops(withOrigin()));
 		act(() => result.current.dispatch({ type: "makeEnd", id: "b" }));
