@@ -12,13 +12,16 @@ function seededMatrix(n: number, seed: number): number[][] {
 	);
 }
 
-// referencia exacta independiente para validar el solver
-function optimalCost(d: number[][], roundtrip: boolean): number {
-	const rest = Array.from({ length: d.length - 1 }, (_, i) => i + 1);
+// referencia exacta independiente para validar el solver; con fixedEnd la
+// última parada queda fija al final y solo se permutan las del medio
+function optimalCost(d: number[][], roundtrip: boolean, fixedEnd = false): number {
+	const last = d.length - 1;
+	const rest = Array.from({ length: fixedEnd ? last - 1 : last }, (_, i) => i + 1);
 	let best = Number.POSITIVE_INFINITY;
 	const permute = (k: number) => {
 		if (k === rest.length) {
-			best = Math.min(best, tourCost([0, ...rest], d, roundtrip));
+			const seq = fixedEnd ? [0, ...rest, last] : [0, ...rest];
+			best = Math.min(best, tourCost(seq, d, roundtrip));
 			return;
 		}
 		for (let i = k; i < rest.length; i++) {
@@ -117,6 +120,76 @@ describe("solveTripOrder", () => {
 
 		expect([...seq].sort((a, b) => a - b)).toEqual(Array.from({ length: 30 }, (_, i) => i));
 		// el orden ingenuo (0,1,2,...) es la cota mínima de sensatez
+		const naive = Array.from({ length: 30 }, (_, i) => i);
+		expect(tourCost(seq, d, false)).toBeLessThan(tourCost(naive, d, false));
+		expect(elapsed).toBeLessThan(250);
+	});
+
+	it("should keep the same orders as before when there is no fixed end", () => {
+		// órdenes que devolvía el solver antes de existir el punto de fin
+		expect(solveTripOrder(seededMatrix(8, 7), false)).toEqual([0, 5, 6, 7, 2, 4, 3, 1]);
+		expect(solveTripOrder(seededMatrix(12, 42), false)).toEqual([
+			0, 2, 8, 6, 4, 9, 11, 7, 1, 5, 10, 3,
+		]);
+		expect(solveTripOrder(seededMatrix(12, 42), true)).toEqual([
+			0, 4, 9, 11, 1, 5, 10, 3, 2, 8, 6, 7,
+		]);
+		expect(solveTripOrder(seededMatrix(30, 999), false)).toEqual([
+			0, 11, 4, 15, 12, 29, 2, 22, 5, 10, 24, 28, 16, 14, 8, 13, 18, 27, 3, 26, 25, 9, 20, 1, 23,
+			19, 21, 17, 7, 6,
+		]);
+	});
+});
+
+describe("solveTripOrder with a fixed end", () => {
+	it("should visit the fixed end last and order only the stops in between", () => {
+		// sin fin conviene ir primero a 3 (0→3→1→2); con 3 fijo al final,
+		// 2 antes que 1 evita el tramo carísimo 2→3
+		const d = [
+			[0, 50, 50, 1],
+			[50, 0, 10, 5],
+			[50, 10, 0, 100],
+			[1, 30, 40, 0],
+		];
+
+		expect(solveTripOrder(d, false)).toEqual([0, 3, 1, 2]);
+		expect(solveTripOrder(d, false, true)).toEqual([0, 2, 1, 3]);
+		// con fin no hay vuelta al origen: roundtrip no cambia el resultado
+		expect(solveTripOrder(d, true, true)).toEqual([0, 2, 1, 3]);
+	});
+
+	it("should find the exact optimum with the endpoints pinned below 10 stops", () => {
+		const d = seededMatrix(8, 7);
+
+		const seq = solveTripOrder(d, false, true);
+
+		expect(seq[0]).toBe(0);
+		expect(seq[seq.length - 1]).toBe(7);
+		expect(tourCost(seq, d, false)).toBe(optimalCost(d, false, true));
+	});
+
+	it("should keep the endpoints pinned and stay within 5% of the optimum on heuristic-sized trips", () => {
+		// sin fin, el orden de esta matriz termina en la parada 1
+		const d = seededMatrix(10, 42);
+
+		const seq = solveTripOrder(d, false, true);
+
+		expect(seq[0]).toBe(0);
+		expect(seq[seq.length - 1]).toBe(9);
+		expect([...seq].sort((a, b) => a - b)).toEqual(Array.from({ length: 10 }, (_, i) => i));
+		expect(tourCost(seq, d, false)).toBeLessThanOrEqual(optimalCost(d, false, true) * 1.05);
+	});
+
+	it("should solve the 30-stop maximum fast with the end pinned", () => {
+		const d = seededMatrix(30, 999);
+
+		const startedAt = performance.now();
+		const seq = solveTripOrder(d, false, true);
+		const elapsed = performance.now() - startedAt;
+
+		expect(seq[0]).toBe(0);
+		expect(seq[seq.length - 1]).toBe(29);
+		expect([...seq].sort((a, b) => a - b)).toEqual(Array.from({ length: 30 }, (_, i) => i));
 		const naive = Array.from({ length: 30 }, (_, i) => i);
 		expect(tourCost(seq, d, false)).toBeLessThan(tourCost(naive, d, false));
 		expect(elapsed).toBeLessThan(250);
