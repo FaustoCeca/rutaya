@@ -13,12 +13,16 @@ export interface RouteState {
 	// parada elegida explícitamente como punto de partida (la app la mantiene en
 	// stops[0]); null hasta que el usuario la elige, y sin ella no se crea el viaje
 	originId: string | null;
+	// parada elegida como punto de fin (la app la mantiene en el último lugar de
+	// stops); null = el viaje termina donde convenga. Excluyente con roundtrip
+	endId: string | null;
 }
 
 export type StopsAction =
 	| { type: "add"; stop: Stop }
 	| { type: "remove"; id: string }
 	| { type: "makeOrigin"; id: string }
+	| { type: "makeEnd"; id: string }
 	| { type: "relabel"; id: string; label: string }
 	| { type: "toggleRoundtrip" }
 	| { type: "reset" }
@@ -29,13 +33,19 @@ const DUPLICATE_THRESHOLD_DEG = 1e-4;
 
 function stopsReducer(state: RouteState, action: StopsAction): RouteState {
 	switch (action.type) {
-		case "add":
-			return { ...state, stops: [...state.stops, action.stop] };
+		case "add": {
+			// el fin se mantiene último: las paradas nuevas entran antes que él
+			const end = state.stops.find((s) => s.id === state.endId);
+			if (!end) return { ...state, stops: [...state.stops, action.stop] };
+			return { ...state, stops: [...state.stops.filter((s) => s !== end), action.stop, end] };
+		}
 		case "remove":
 			return {
 				...state,
 				stops: state.stops.filter((s) => s.id !== action.id),
 				originId: state.originId === action.id ? null : state.originId,
+				// sin el fin, el viaje vuelve a terminar donde convenga
+				endId: state.endId === action.id ? null : state.endId,
 			};
 		case "makeOrigin": {
 			const stop = state.stops.find((s) => s.id === action.id);
@@ -44,6 +54,21 @@ function stopsReducer(state: RouteState, action: StopsAction): RouteState {
 				...state,
 				stops: [stop, ...state.stops.filter((s) => s.id !== action.id)],
 				originId: stop.id,
+				// el origen no puede ser fin
+				endId: state.endId === stop.id ? null : state.endId,
+			};
+		}
+		case "makeEnd": {
+			// el origen no puede ser fin: eso ya es ida y vuelta
+			if (action.id === state.originId) return state;
+			const stop = state.stops.find((s) => s.id === action.id);
+			if (!stop) return state;
+			return {
+				...state,
+				stops: [...state.stops.filter((s) => s.id !== action.id), stop],
+				endId: stop.id,
+				// fin e ida y vuelta son excluyentes
+				roundtrip: false,
 			};
 		}
 		case "relabel":
@@ -52,9 +77,10 @@ function stopsReducer(state: RouteState, action: StopsAction): RouteState {
 				stops: state.stops.map((s) => (s.id === action.id ? { ...s, label: action.label } : s)),
 			};
 		case "toggleRoundtrip":
-			return { ...state, roundtrip: !state.roundtrip };
+			// tildar "Volver al punto de partida" quita el fin
+			return { ...state, roundtrip: !state.roundtrip, endId: state.roundtrip ? state.endId : null };
 		case "reset":
-			return { stops: [], roundtrip: false, originId: null };
+			return { stops: [], roundtrip: false, originId: null, endId: null };
 		case "hydrate":
 			return action.state;
 	}

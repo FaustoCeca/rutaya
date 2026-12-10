@@ -30,9 +30,11 @@ function parseStored(raw: unknown): StoredTrip | null {
 	const { p, t, d } = raw as { p?: unknown; t?: unknown; d?: unknown };
 	const state = fromRoutePayload(p);
 	if (!state || typeof t !== "number") return null;
-	// el origen (índice 0) nunca se entrega; lo demás fuera de rango es basura
+	// el origen (índice 0) y el fin (último, si hay) nunca se entregan; lo demás
+	// fuera de rango es basura
+	const deliverable = state.endId === null ? state.stops.length : state.stops.length - 1;
 	const delivered = Array.isArray(d)
-		? d.filter((i): i is number => Number.isInteger(i) && i >= 1 && i < state.stops.length)
+		? d.filter((i): i is number => Number.isInteger(i) && i >= 1 && i < deliverable)
 		: [];
 	return { state, createdAt: t, delivered };
 }

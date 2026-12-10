@@ -6,6 +6,9 @@
 // El nodo 0 es siempre el origen (la app mantiene el origen en stops[0]).
 // - roundtrip=false: camino abierto, puede terminar en cualquier parada
 // - roundtrip=true: circuito que vuelve al origen
+// - fixedEnd=true: camino abierto que termina en la última parada (el punto de
+//   fin, que la app mantiene en stops[n-1]); solo se ordenan las del medio y
+//   roundtrip se ignora porque con fin no hay vuelta al origen
 //
 // Con menos de 10 paradas el resultado es el óptimo exacto por fuerza bruta
 // (el mismo umbral que usaba OSRM /trip). Desde 10, multi-arranque
@@ -17,21 +20,30 @@ const BRUTE_FORCE_LIMIT = 10;
 const MAX_REFINED_STARTS = 8;
 const EPS = 1e-7;
 
-export function solveTripOrder(durations: number[][], roundtrip: boolean): number[] {
+export function solveTripOrder(
+	durations: number[][],
+	roundtrip: boolean,
+	fixedEnd = false,
+): number[] {
 	const n = durations.length;
 	if (n <= 2) return Array.from({ length: n }, (_, i) => i);
-	if (n < BRUTE_FORCE_LIMIT) return bruteForce(durations, roundtrip);
+	const loop = roundtrip && !fixedEnd;
+	if (n < BRUTE_FORCE_LIMIT) return bruteForce(durations, loop, fixedEnd);
 
+	// última posición que se puede mover: con fin fijo, la anteúltima
+	const lastFree = fixedEnd ? n - 2 : n - 1;
 	// un arranque por cada primer salto posible: diversidad determinista
-	const starts = [nearestNeighbor(durations)];
-	for (let first = 1; first < n; first++) starts.push(nearestNeighbor(durations, first));
-	starts.sort((a, b) => tourCost(a, durations, roundtrip) - tourCost(b, durations, roundtrip));
+	const starts = [nearestNeighbor(durations, fixedEnd)];
+	for (let first = 1; first <= lastFree; first++) {
+		starts.push(nearestNeighbor(durations, fixedEnd, first));
+	}
+	starts.sort((a, b) => tourCost(a, durations, loop) - tourCost(b, durations, loop));
 
 	let best = starts[0];
 	let bestCost = Number.POSITIVE_INFINITY;
 	for (const seq of starts.slice(0, MAX_REFINED_STARTS)) {
-		const improved = localSearch(seq, durations, roundtrip);
-		const cost = tourCost(improved, durations, roundtrip);
+		const improved = localSearch(seq, durations, loop, lastFree);
+		const cost = tourCost(improved, durations, loop);
 		if (cost < bestCost) {
 			bestCost = cost;
 			best = improved;
@@ -46,13 +58,16 @@ export function tourCost(seq: number[], durations: number[][], roundtrip: boolea
 	return roundtrip ? cost + durations[seq[seq.length - 1]][seq[0]] : cost;
 }
 
-function bruteForce(d: number[][], roundtrip: boolean): number[] {
-	const rest = Array.from({ length: d.length - 1 }, (_, i) => i + 1);
-	let best = [0, ...rest];
+function bruteForce(d: number[][], roundtrip: boolean, fixedEnd: boolean): number[] {
+	const last = d.length - 1;
+	// con fin fijo se permutan solo las paradas entre el origen y el fin
+	const rest = Array.from({ length: fixedEnd ? last - 1 : last }, (_, i) => i + 1);
+	const build = () => (fixedEnd ? [0, ...rest, last] : [0, ...rest]);
+	let best = build();
 	let bestCost = tourCost(best, d, roundtrip);
 	const permute = (k: number) => {
 		if (k === rest.length) {
-			const seq = [0, ...rest];
+			const seq = build();
 			const cost = tourCost(seq, d, roundtrip);
 			if (cost < bestCost) {
 				bestCost = cost;
@@ -70,16 +85,18 @@ function bruteForce(d: number[][], roundtrip: boolean): number[] {
 	return best;
 }
 
-function nearestNeighbor(d: number[][], forcedFirst?: number): number[] {
+function nearestNeighbor(d: number[][], fixedEnd: boolean, forcedFirst?: number): number[] {
 	const n = d.length;
 	const visited = new Array<boolean>(n).fill(false);
 	const seq = [0];
 	visited[0] = true;
+	// el fin fijo no se elige en el camino: se agrega al final
+	if (fixedEnd) visited[n - 1] = true;
 	if (forcedFirst !== undefined) {
 		seq.push(forcedFirst);
 		visited[forcedFirst] = true;
 	}
-	while (seq.length < n) {
+	while (seq.length < (fixedEnd ? n - 1 : n)) {
 		const last = seq[seq.length - 1];
 		let next = -1;
 		for (let j = 0; j < n; j++) {
@@ -88,16 +105,24 @@ function nearestNeighbor(d: number[][], forcedFirst?: number): number[] {
 		seq.push(next);
 		visited[next] = true;
 	}
+	if (fixedEnd) seq.push(n - 1);
 	return seq;
 }
 
-function localSearch(start: number[], d: number[][], roundtrip: boolean): number[] {
+// lastFree: última posición que los movimientos pueden tocar (n-1, o n-2 con
+// fin fijo para que el fin nunca salga del último lugar)
+function localSearch(
+	start: number[],
+	d: number[][],
+	roundtrip: boolean,
+	lastFree: number,
+): number[] {
 	const seq = [...start];
 	let improved = true;
 	while (improved) {
 		improved = false;
-		if (twoOptPass(seq, d, roundtrip)) improved = true;
-		if (orOptPass(seq, d, roundtrip)) improved = true;
+		if (twoOptPass(seq, d, roundtrip, lastFree)) improved = true;
+		if (orOptPass(seq, d, roundtrip, lastFree)) improved = true;
 	}
 	return seq;
 }
@@ -105,7 +130,7 @@ function localSearch(start: number[], d: number[][], roundtrip: boolean): number
 // 2-opt: invierte el tramo seq[i..j]. Los prefijos fwd/bwd (costo de recorrer
 // la secuencia hacia adelante y hacia atrás) permiten evaluar en O(1) cuánto
 // cuesta el tramo invertido, que en una matriz asimétrica no es gratis.
-function twoOptPass(seq: number[], d: number[][], roundtrip: boolean): boolean {
+function twoOptPass(seq: number[], d: number[][], roundtrip: boolean, lastFree: number): boolean {
 	const n = seq.length;
 	let anyImprovement = false;
 	const fwd = new Array<number>(n).fill(0);
@@ -117,8 +142,8 @@ function twoOptPass(seq: number[], d: number[][], roundtrip: boolean): boolean {
 		}
 	};
 	rebuild();
-	for (let i = 1; i < n - 1; i++) {
-		for (let j = i + 1; j < n; j++) {
+	for (let i = 1; i < lastFree; i++) {
+		for (let j = i + 1; j <= lastFree; j++) {
 			const before = seq[i - 1];
 			const after = j === n - 1 ? (roundtrip ? seq[0] : -1) : seq[j + 1];
 			const removed = d[before][seq[i]] + (after >= 0 ? d[seq[j]][after] : 0);
@@ -137,10 +162,11 @@ function twoOptPass(seq: number[], d: number[][], roundtrip: boolean): boolean {
 // Or-opt: reubica un tramo de 1 a 3 paradas sin invertirlo (delta en O(1)).
 // Devuelve al primer movimiento aplicado: los índices quedan viejos y el
 // while de localSearch vuelve a barrer.
-function orOptPass(seq: number[], d: number[][], roundtrip: boolean): boolean {
+// Con fin fijo, ni el tramo ni el punto de inserción pueden pasar de lastFree.
+function orOptPass(seq: number[], d: number[][], roundtrip: boolean, lastFree: number): boolean {
 	const n = seq.length;
 	for (let len = 1; len <= 3; len++) {
-		for (let i = 1; i + len - 1 <= n - 1; i++) {
+		for (let i = 1; i + len - 1 <= lastFree; i++) {
 			const j = i + len - 1;
 			const prev = seq[i - 1];
 			const first = seq[i];
@@ -148,7 +174,7 @@ function orOptPass(seq: number[], d: number[][], roundtrip: boolean): boolean {
 			const next = j === n - 1 ? (roundtrip ? seq[0] : -1) : seq[j + 1];
 			const removedBridge = d[prev][first] + (next >= 0 ? d[last][next] : 0);
 			const closedGap = next >= 0 ? d[prev][next] : 0;
-			for (let p = 0; p < n; p++) {
+			for (let p = 0; p <= lastFree; p++) {
 				if (p >= i - 1 && p <= j) continue;
 				const x = seq[p];
 				const y = p === n - 1 ? (roundtrip ? seq[0] : -1) : seq[p + 1];
