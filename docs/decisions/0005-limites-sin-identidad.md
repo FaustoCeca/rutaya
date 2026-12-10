@@ -1,6 +1,6 @@
 # 0005 — El endpoint de importación se protege con límites, sin identidad
 
-- **Estado:** aceptada, pendiente de implementar
+- **Estado:** aceptada, etapa A a medias (tope de gasto hecho; regla por IP pendiente)
 - **Fecha:** 2026-12-03
 - **Código afectado:** `api/extract-stops.ts`
 - **Cierra los riesgos abiertos 1 y 2** del [índice](README.md)
@@ -48,8 +48,8 @@ Por eso el techo real lo ponen las capas globales. El límite por IP solo repart
 
 **Etapa A — ahora, sin código ni infraestructura nueva.**
 
-1. Tope de gasto mensual en la consola de Anthropic.
-2. Una regla de límite por IP en el firewall de Vercel sobre `/api/extract-stops`. El plan Hobby incluye una regla por proyecto, contada por IP, con ventana de 10 segundos a 10 minutos.
+1. Tope de gasto en la consola de Anthropic. **Hecho el 2026-12-03: 20 USD.**
+2. **Pendiente.** Una regla de límite por IP en el firewall de Vercel sobre `/api/extract-stops`. El plan Hobby incluye una regla por proyecto, contada por IP, con ventana de 10 segundos a 10 minutos.
 3. El contador en memoria de `api/extract-stops.ts` se queda. No garantiza un tope, pero es gratis y cubre un caso que la regla por IP no cubre: muchos orígenes distintos pegándole a la misma instancia. Se reemplaza recién cuando exista el presupuesto diario de la etapa B.
 
 **Etapa B — antes de abrir el link al público.**
