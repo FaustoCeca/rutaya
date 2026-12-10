@@ -13,6 +13,7 @@ function renderActions(overrides: Partial<Parameters<typeof SheetActions>[0]> = 
 			nextStop={undefined}
 			allDelivered={false}
 			originStop={undefined}
+			endStop={undefined}
 			onShare={vi.fn()}
 			onCreate={vi.fn()}
 			onSave={vi.fn()}
@@ -56,6 +57,20 @@ describe("SheetActions", () => {
 		const link = screen.getByRole("link", { name: /Volver al origen/ });
 		const params = new URL(link.getAttribute("href") ?? "").searchParams;
 		expect(params.get("destination")).toBe("-34.6,-58.38");
+		expect(params.has("origin")).toBe(false);
+	});
+
+	it("should suggest the end as the next stop once every delivery is done", () => {
+		const end = { id: "z", label: "Casa, Palermo", lat: -34.58, lng: -58.42 };
+		renderActions({ allDelivered: true, endStop: end });
+
+		// se mantiene lo que la pantalla ya ofrecía al completar
+		expect(screen.getByText(/¡Todas las paradas entregadas!/)).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Terminar viaje" })).toBeInTheDocument();
+		const link = screen.getByRole("link", { name: /Ir a la próxima parada/ });
+		expect(link).toHaveTextContent("Casa, Palermo");
+		const params = new URL(link.getAttribute("href") ?? "").searchParams;
+		expect(params.get("destination")).toBe("-34.58,-58.42");
 		expect(params.has("origin")).toBe(false);
 	});
 

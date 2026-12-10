@@ -177,6 +177,14 @@ describe("route format with an end", () => {
 		expect(toRoutePayload(state)).not.toHaveProperty("e");
 	});
 
+	it("should not add e when the trip is a roundtrip, matching the decoder", () => {
+		const state = makeState({ endId: "b", roundtrip: true });
+
+		expect(JSON.stringify(toRoutePayload(state))).toBe(
+			'{"v":1,"rt":true,"s":[[-34.6037,-58.3816,"Obelisco"],[-34.6393,-58.3657,"Caminito"]]}',
+		);
+	});
+
 	it("should survive a round-trip marking the last decoded stop as the end", () => {
 		const decoded = decodeRouteState(encodeRouteState(makeStateWithEnd()));
 

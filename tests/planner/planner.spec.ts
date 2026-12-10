@@ -1,6 +1,28 @@
-import { expect, test } from "@playwright/test";
-import { buildShareParam, PLACES } from "../helpers";
+import { devices, expect, test } from "@playwright/test";
+import {
+	buildShareParam,
+	captureNativeShare,
+	mockNearPlaces,
+	PLACES,
+	readSharedUrl,
+} from "../helpers";
 import { PlannerPage } from "./planner-page";
+
+// coordenada tal como la escribe la app en los links de Google Maps
+function mapsCoord(place: { lat: number; lng: number }): string {
+	return `${place.lat},${place.lng}`;
+}
+
+// carga Obelisco, Caminito y Congreso (en ese orden) y marca Obelisco como origen
+async function planThreeStops(planner: PlannerPage): Promise<void> {
+	await planner.goto();
+	await planner.addStop(PLACES.obelisco);
+	await planner.addStop(PLACES.caminito);
+	await planner.addStop(PLACES.congreso);
+	await planner.verifySummary("3 paradas · 20 min · 6 km");
+	await planner.expandSheet();
+	await planner.markOrigin(PLACES.obelisco.label);
+}
 
 test.describe("Planner", () => {
 	test(
@@ -235,6 +257,147 @@ test.describe("Planner", () => {
 			// las entregas del viaje anterior no se heredan
 			await expect(page.getByText("Entregadas 0 de 1")).toBeVisible();
 			await expect(planner.deliveredToggle(PLACES.caminito.label)).not.toBeChecked();
+		},
+	);
+
+	test(
+		"Marking an end point makes the route finish there",
+		{ tag: ["@critical", "@e2e", "@planner", "@PLANNER-E2E-011"] },
+		async ({ page }) => {
+			const planner = new PlannerPage(page);
+			await planner.setup();
+			// tramos cortos Obelisco–Caminito–Congreso: sin fin fijo, Caminito va segundo
+			await mockNearPlaces(page, [
+				[PLACES.obelisco, PLACES.caminito],
+				[PLACES.caminito, PLACES.congreso],
+			]);
+			await planThreeStops(planner);
+			await expect(planner.stopItems()).toHaveText([/Obelisco/, /Caminito/, /Congreso/]);
+			// el origen nunca se ofrece como fin
+			await expect(
+				planner.stopItem(PLACES.obelisco.label).getByRole("button", { name: /Terminar la ruta/ }),
+			).toHaveCount(0);
+
+			await planner.markEnd(PLACES.caminito.label);
+
+			await expect(planner.stopItems()).toHaveText([/Obelisco/, /Congreso/, /Caminito/]);
+			await expect(planner.endLabel(PLACES.caminito.label)).toBeVisible();
+			await expect(planner.clearEndButton).toBeVisible();
+
+			await planner.createTripButton.click();
+
+			// la navegación completa termina en el fin
+			await expect(planner.mapsLink).toBeVisible();
+			const params = new URL((await planner.mapsLink.getAttribute("href")) ?? "").searchParams;
+			expect(params.get("origin")).toBe(mapsCoord(PLACES.obelisco));
+			expect(params.get("destination")).toBe(mapsCoord(PLACES.caminito));
+		},
+	);
+
+	test(
+		"An end point and the return to the start point exclude each other",
+		{ tag: ["@high", "@e2e", "@planner", "@PLANNER-E2E-012"] },
+		async ({ page }) => {
+			const planner = new PlannerPage(page);
+			await planner.setup();
+			await planThreeStops(planner);
+			await planner.roundtripToggle.check();
+			await planner.verifySummary("3 paradas · 30 min · 9 km");
+
+			// marcar un fin destilda la vuelta
+			await planner.markEnd(PLACES.caminito.label);
+
+			await expect(planner.roundtripToggle).not.toBeChecked();
+			await expect(planner.endLabel(PLACES.caminito.label)).toBeVisible();
+			await planner.verifySummary("3 paradas · 20 min · 6 km");
+			await expect(page.getByText("Vuelta al origen")).toBeHidden();
+
+			// tildar la vuelta quita el fin
+			await planner.roundtripToggle.check();
+
+			await expect(planner.endLabel(PLACES.caminito.label)).toBeHidden();
+			await expect(page.getByText("Vuelta al origen")).toBeVisible();
+
+			// "Quitar fin" saca el fin sin borrar el punto
+			await planner.markEnd(PLACES.congreso.label);
+			await expect(planner.endLabel(PLACES.congreso.label)).toBeVisible();
+			await planner.clearEndButton.click();
+
+			await expect(planner.endLabel(PLACES.congreso.label)).toBeHidden();
+			await expect(planner.stopItem(PLACES.congreso.label)).toBeVisible();
+			await expect(planner.roundtripToggle).not.toBeChecked();
+		},
+	);
+
+	test(
+		"A trip with an end point counts only the deliveries and suggests the end last",
+		{ tag: ["@critical", "@e2e", "@planner", "@PLANNER-E2E-013"] },
+		async ({ page }) => {
+			const planner = new PlannerPage(page);
+			await planner.setup();
+			await planThreeStops(planner);
+			await planner.markEnd(PLACES.caminito.label);
+			await expect(planner.stopItems()).toHaveText([/Obelisco/, /Congreso/, /Caminito/]);
+
+			await planner.createTripButton.click();
+
+			// el fin no es una entrega: sin casilla y fuera de la cuenta
+			await expect(page.getByText("Entregadas 0 de 1")).toBeVisible();
+			await expect(planner.deliveredToggle(PLACES.caminito.label)).toHaveCount(0);
+			await expect(planner.nextStopLink).toContainText(PLACES.congreso.label);
+
+			await page.reload();
+
+			await expect(page.getByText("Entregadas 0 de 1")).toBeVisible();
+			await expect(planner.endLabel(PLACES.caminito.label)).toBeVisible();
+
+			await planner.deliveredToggle(PLACES.congreso.label).check();
+
+			// con todo entregado se sigue sugiriendo terminar y la próxima es el fin
+			await expect(page.getByText("Entregadas 1 de 1")).toBeVisible();
+			await expect(page.getByText("¡Todas las paradas entregadas!")).toBeVisible();
+			await expect(planner.nextStopLink).toContainText(PLACES.caminito.label);
+			const params = new URL((await planner.nextStopLink.getAttribute("href")) ?? "").searchParams;
+			expect(params.get("destination")).toBe(mapsCoord(PLACES.caminito));
+
+			// el viaje terminado se reabre desde el historial con su fin
+			await planner.endTripButton.click();
+			await planner.confirmDialog("Terminar viaje");
+			await planner.historyEntry(PLACES.obelisco.label).click();
+
+			await expect(page.getByText("Viaje en curso")).toBeVisible();
+			await expect(planner.endLabel(PLACES.caminito.label)).toBeVisible();
+			await expect(page.getByText("Entregadas 0 de 1")).toBeVisible();
+		},
+	);
+
+	test(
+		"A shared link keeps the end point for the receiver",
+		{ tag: ["@critical", "@e2e", "@planner", "@PLANNER-E2E-014"] },
+		async ({ page, browser }) => {
+			const planner = new PlannerPage(page);
+			await planner.setup();
+			await captureNativeShare(page);
+			await planThreeStops(planner);
+			await planner.markEnd(PLACES.caminito.label);
+			await expect(planner.endLabel(PLACES.caminito.label)).toBeVisible();
+			await planner.createTripButton.click();
+
+			await planner.shareButton.click();
+			const sharedUrl = await readSharedUrl(page);
+
+			// otro teléfono, sin el viaje de quien comparte
+			const receiverContext = await browser.newContext({ ...devices["Pixel 7"] });
+			const receiverPage = await receiverContext.newPage();
+			const receiver = new PlannerPage(receiverPage);
+			await receiver.setup();
+			await receiverPage.goto(sharedUrl);
+
+			await expect(receiverPage.getByText("Viaje recibido")).toBeVisible();
+			await receiver.verifySummary("3 paradas · 20 min · 6 km");
+			await expect(receiver.stopItems()).toHaveText([/Obelisco/, /Congreso/, /Caminito/]);
+			await expect(receiver.endLabel(PLACES.caminito.label)).toBeVisible();
+			await receiverContext.close();
 		},
 	);
 

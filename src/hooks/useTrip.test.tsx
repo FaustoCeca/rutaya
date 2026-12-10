@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import type { TripResult } from "@/lib/osrm";
 import type { Stop } from "./useStops";
-import { useTrip } from "./useTrip";
+import { currentVisitOrder, useTrip } from "./useTrip";
 
 const STOPS: Stop[] = [
 	{ id: "a", label: "Origen", lat: -34.6, lng: -58.38 },
@@ -81,5 +82,25 @@ describe("useTrip", () => {
 
 		// Then
 		await waitFor(() => expect(result.current.data?.order).toEqual([0, 1, 2]));
+	});
+});
+
+describe("currentVisitOrder", () => {
+	function tripWithOrder(order: number[]): TripResult {
+		return { order, geometry: [], legs: [], totalDuration: 0, totalDistance: 0 };
+	}
+
+	it("should apply the calculated order when it belongs to the current stops", () => {
+		expect(currentVisitOrder(tripWithOrder([0, 2, 1]), 3, false)).toEqual([0, 2, 1]);
+	});
+
+	it("should drop an order calculated for another number of stops", () => {
+		expect(currentVisitOrder(tripWithOrder([0, 1]), 3, false)).toBeUndefined();
+		expect(currentVisitOrder(undefined, 3, false)).toBeUndefined();
+	});
+
+	it("should drop an order that does not visit the end last while it is recalculated", () => {
+		expect(currentVisitOrder(tripWithOrder([0, 2, 1]), 3, true)).toBeUndefined();
+		expect(currentVisitOrder(tripWithOrder([0, 1, 2]), 3, true)).toEqual([0, 1, 2]);
 	});
 });

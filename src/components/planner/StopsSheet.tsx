@@ -18,6 +18,8 @@ interface StopsSheetProps {
 	roundtrip: boolean;
 	// hay un punto de partida elegido explícitamente (queda en stops[0])
 	hasOrigin: boolean;
+	// hay un punto de fin elegido (queda en el último lugar de stops)
+	hasEnd: boolean;
 	trip: TripResult | undefined;
 	// orden validado contra el set actual de paradas (undefined si el trip quedó viejo)
 	order: number[] | undefined;
@@ -26,7 +28,7 @@ interface StopsSheetProps {
 	mapsLegs: MapsLeg[];
 	history: StoredTrip[];
 	startHistory: StoredStart[];
-	// índices de paradas entregadas dentro de stops (nunca el origen)
+	// índices de paradas entregadas dentro de stops (nunca el origen ni el fin)
 	delivered: number[];
 	onToggleDelivered: (index: number) => void;
 	onShare: () => void;
@@ -34,6 +36,8 @@ interface StopsSheetProps {
 	onToggleRoundtrip: () => void;
 	onRemove: (id: string) => void;
 	onMakeOrigin: (id: string) => void;
+	onMakeEnd: (id: string) => void;
+	onClearEnd: () => void;
 	onCreateTrip: () => void;
 	onSaveTrip: () => void;
 	onEndTrip: () => void;
@@ -44,7 +48,8 @@ interface StopsSheetProps {
 }
 
 export function StopsSheet(props: StopsSheetProps) {
-	const { mode, isPreview, stops, roundtrip, hasOrigin, trip, order, history, delivered } = props;
+	const { mode, isPreview, stops, roundtrip, hasOrigin, hasEnd, trip, order, history, delivered } =
+		props;
 	const [expanded, setExpanded] = useState(false);
 	const locked = mode === "trip";
 
@@ -61,10 +66,12 @@ export function StopsSheet(props: StopsSheetProps) {
 	const hasExpandedContent = stops.length > 0 || (!locked && history.length > 0);
 
 	const marking = locked && !isPreview;
-	// el origen no se entrega
-	const deliverableCount = stops.length - 1;
+	const endIndex = hasEnd ? stops.length - 1 : -1;
+	// el origen y el fin no se entregan
+	const deliverableCount = stops.length - 1 - (hasEnd ? 1 : 0);
 	// próxima sin entregar en orden de visita; sin order (OSRM pendiente/falló)
-	// no hay próxima: el fallback pos=índice es orden de carga, no de visita
+	// no hay próxima: el fallback pos=índice es orden de carga, no de visita.
+	// El fin se visita último, así que solo sale cuando no quedan entregas
 	const nextStop =
 		marking && order
 			? orderedStops.find((x) => x.index !== 0 && !delivered.includes(x.index))?.stop
@@ -135,6 +142,7 @@ export function StopsSheet(props: StopsSheetProps) {
 				nextStop={nextStop}
 				allDelivered={allDelivered}
 				originStop={roundtrip ? stops[0] : undefined}
+				endStop={hasEnd ? stops[endIndex] : undefined}
 				onShare={props.onShare}
 				onCreate={props.onCreateTrip}
 				onSave={props.onSaveTrip}
@@ -144,20 +152,23 @@ export function StopsSheet(props: StopsSheetProps) {
 			{expanded && hasExpandedContent && (
 				<div className="border-gray-100 border-t">
 					{stops.length > 0 && (
-						<ul className="max-h-[45dvh] overflow-y-auto py-1">
+						<ul aria-label="Paradas" className="max-h-[45dvh] overflow-y-auto py-1">
 							{orderedStops.map(({ stop, index, pos }) => (
 								<StopListItem
 									key={stop.id}
 									stop={stop}
 									visitNumber={pos + 1}
 									isOrigin={pos === 0 && hasOrigin}
+									isEnd={index === endIndex}
 									leg={pos > 0 ? legs?.[pos - 1] : undefined}
 									readonly={locked}
-									deliverable={marking && index !== 0}
+									deliverable={marking && index !== 0 && index !== endIndex}
 									delivered={delivered.includes(index)}
 									onToggleDelivered={() => props.onToggleDelivered(index)}
 									onRemove={() => props.onRemove(stop.id)}
 									onMakeOrigin={() => props.onMakeOrigin(stop.id)}
+									onMakeEnd={() => props.onMakeEnd(stop.id)}
+									onClearEnd={props.onClearEnd}
 								/>
 							))}
 							{returnLeg && (

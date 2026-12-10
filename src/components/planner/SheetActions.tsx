@@ -12,6 +12,8 @@ interface SheetActionsProps {
 	allDelivered: boolean;
 	// origen del viaje, solo en roundtrip: al completar se ofrece volver
 	originStop: Stop | undefined;
+	// punto de fin del viaje: al completar las entregas es la próxima parada sugerida
+	endStop: Stop | undefined;
 	onShare: () => void;
 	onCreate: () => void;
 	onSave: () => void;
@@ -27,6 +29,7 @@ export function SheetActions({
 	nextStop,
 	allDelivered,
 	originStop,
+	endStop,
 	onShare,
 	onCreate,
 	onSave,
@@ -60,6 +63,8 @@ export function SheetActions({
 			</div>
 		);
 	}
+	// sin entregas pendientes solo queda ir al fin (si el viaje tiene uno)
+	const suggestedStop = allDelivered ? endStop : nextStop;
 	return (
 		<div className="space-y-2 px-4 pb-3">
 			{!isPreview && allDelivered && (
@@ -80,16 +85,16 @@ export function SheetActions({
 					</span>
 				</a>
 			)}
-			{!isPreview && !allDelivered && nextStop && (
+			{!isPreview && suggestedStop && (
 				<a
-					href={stopNavUrl(nextStop)}
+					href={stopNavUrl(suggestedStop)}
 					target="_blank"
 					rel="noopener noreferrer"
 					className="block w-full rounded-full bg-emerald-600 py-2.5 text-center font-semibold text-sm text-white"
 				>
 					Ir a la próxima parada
 					<span className="block truncate px-4 font-normal text-emerald-100 text-xs">
-						{nextStop.label}
+						{suggestedStop.label}
 					</span>
 				</a>
 			)}

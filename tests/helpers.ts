@@ -50,6 +50,19 @@ const TILE_PNG = Buffer.from(
 	"base64",
 );
 
+declare global {
+	interface Window {
+		__sharedUrl?: string;
+	}
+}
+
+// coordenadas [lng, lat] del path de un pedido a OSRM, en el orden enviado
+function osrmCoords(url: URL): [number, number][] {
+	return (url.pathname.split("/").pop() ?? "")
+		.split(";")
+		.map((pair) => pair.split(",").map(Number) as [number, number]);
+}
+
 // Deja la página sin dependencias de red: tiles, geocoders y OSRM responden
 // fixtures deterministas. Llamar SIEMPRE antes de goto().
 export async function mockExternalApis(page: Page): Promise<void> {
@@ -83,9 +96,7 @@ export async function mockExternalApis(page: Page): Promise<void> {
 	// ya resuelto en el cliente), con /trip como fallback: respondemos los tres
 	await page.route("https://router.project-osrm.org/**", (route) => {
 		const url = new URL(route.request().url());
-		const coords = (url.pathname.split("/").pop() ?? "")
-			.split(";")
-			.map((pair) => pair.split(",").map(Number) as [number, number]);
+		const coords = osrmCoords(url);
 		if (url.pathname.includes("/table/")) {
 			const durations = coords.map((_, i) => coords.map((_, j) => (i === j ? 0 : LEG_DURATION_S)));
 			return route.fulfill({ json: { code: "Ok", durations } });
@@ -130,6 +141,48 @@ export async function mockExternalApis(page: Page): Promise<void> {
 			},
 		});
 	});
+}
+
+// Acorta en /table de OSRM los tramos entre los pares de lugares dados (el
+// resto sigue durando LEG_DURATION_S), para forzar un orden de visita distinto
+// del de carga. Llamar después de setup(): la última ruta registrada atiende primero.
+export async function mockNearPlaces(
+	page: Page,
+	pairs: [FixturePlace, FixturePlace][],
+): Promise<void> {
+	const isAt = (place: FixturePlace, [lng, lat]: [number, number]) =>
+		Math.abs(place.lat - lat) < 1e-5 && Math.abs(place.lng - lng) < 1e-5;
+	const near = (a: [number, number], b: [number, number]) =>
+		pairs.some(([p, q]) => (isAt(p, a) && isAt(q, b)) || (isAt(p, b) && isAt(q, a)));
+	await page.route("https://router.project-osrm.org/table/**", (route) => {
+		const coords = osrmCoords(new URL(route.request().url()));
+		const durations = coords.map((a, i) =>
+			coords.map((b, j) => {
+				if (i === j) return 0;
+				return near(a, b) ? LEG_DURATION_S / 10 : LEG_DURATION_S;
+			}),
+		);
+		return route.fulfill({ json: { code: "Ok", durations } });
+	});
+}
+
+// Reemplaza el share sheet nativo: el link que la app comparte queda en
+// window.__sharedUrl (leerlo con readSharedUrl). Llamar antes de goto().
+export async function captureNativeShare(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, "share", {
+			configurable: true,
+			value: (data: ShareData) => {
+				window.__sharedUrl = data.url;
+				return Promise.resolve();
+			},
+		});
+	});
+}
+
+export async function readSharedUrl(page: Page): Promise<string> {
+	const handle = await page.waitForFunction(() => window.__sharedUrl);
+	return String(await handle.jsonValue());
 }
 
 // Marca como vistos el tour de bienvenida y el aviso de instalación para que

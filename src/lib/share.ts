@@ -18,10 +18,13 @@ function round5(n: number): number {
 	return Math.round(n * 1e5) / 1e5;
 }
 
-// el fin cuenta solo si es la última parada y hay al menos otra antes
+// el fin cuenta solo si es la última parada, hay al menos otra antes y el viaje
+// no es de ida y vuelta (son excluyentes, igual que al decodificar)
 function hasEnd(state: RouteState): boolean {
 	const last = state.stops[state.stops.length - 1];
-	return state.endId !== null && state.stops.length >= 2 && last.id === state.endId;
+	return (
+		state.endId !== null && !state.roundtrip && state.stops.length >= 2 && last.id === state.endId
+	);
 }
 
 export function toRoutePayload(state: RouteState): RoutePayload {
